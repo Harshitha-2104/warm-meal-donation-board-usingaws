@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Warm Meal Donation Board Using AWS</title>
+  <script src="https://cdn.jsdelivr.net/npm/amazon-cognito-identity-js@6.3.12/dist/amazon-cognito-identity.min.js"></script>
+  <style>
+    :root {
+      --bg: #f8fafc; --card: #ffffff; --text: #0f172a; --muted: #475569;
+      --accent: #ea580c; --accent-dark: #c2410c; --green: #15803d; --green-bg: #dcfce7;
+      --gray-bg: #e2e8f0; --border: #cbd5e1; --err: #b91c1c; --err-bg: #fee2e2;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; }
+    .container { max-width: 560px; margin: 0 auto; }
+    header { text-align: center; margin-bottom: 20px; }
+    h1 { margin: 0 0 6px; font-size: 1.5rem; }
+    .subtitle { margin: 0; color: var(--muted); font-size: 0.95rem; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; padding: 16px; margin-bottom: 16px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    }
+    label { display: block; font-size: 0.85rem; font-weight: 600; margin: 10px 0 4px; }
+    input, select, button {
+      width: 100%; padding: 12px; border-radius: 8px; font-size: 1rem;
+      border: 1px solid var(--border);
+    }
+    button {
+      margin-top: 12px; border: none; font-weight: 600; cursor: pointer;
+      background: var(--accent); color: #fff;
+    }
+    button:hover:not(:disabled) { background: var(--accent-dark); }
+    button:disabled { background: #94a3b8; cursor: not-allowed; }
+    button.secondary { background: #0f172a; }
+    button.outline { background: transparent; color: var(--text); border: 1px solid var(--border); }
+    .row { display: flex; gap: 8px; }
+    .row button { margin-top: 0; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+    .tabs button { margin-top: 0; padding: 10px; font-size: 0.9rem; }
+    .msg {
+      padding: 10px 12px; border-radius: 8px; margin: 10px 0;
+      font-size: 0.9rem; display: none;
+    }
+    .msg.error { display: block; background: var(--err-bg); color: var(--err); }
+    .msg.ok { display: block; background: var(--green-bg); color: var(--green); }
+    .badge {
+      display: inline-block; padding: 3px 10px; border-radius: 999px;
+      font-size: 0.78rem; font-weight: 700;
+    }
+    .badge.avail { background: var(--green-bg); color: var(--green); }
+    .badge.claimed { background: var(--gray-bg); color: var(--muted); }
+    .donation-item { border-top: 1px solid var(--border); padding: 14px 0; }
+    .donation-item:first-child { border-top: none; padding-top: 0; }
+    .meta { color: var(--muted); font-size: 0.88rem; margin: 4px 0; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 12px; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Warm Meal Donation Board</h1>
+      <p class="subtitle">Post what you can spare. Claim what someone needs.</p>
+    </header>
+
+    <div id="globalMsg" class="msg"></div>
+
+    <!-- AUTH SECTION -->
+    <section id="authView" class="card">
+      <div class="tabs">
+        <button id="tabLogin" type="button">Log In</button>
+        <button id="tabSignup" type="button" class="outline">Sign Up</button>
+        <button id="tabVerify" type="button" class="outline">Verify Code</button>
+      </div>
+
+      <form id="loginForm">
+        <label for="loginEmail">Email</label>
+        <input id="loginEmail" type="email" required placeholder="you@example.com" />
+        <label for="loginPassword">Password</label>
+        <input id="loginPassword" type="password" required placeholder="Your password" />
+        <button type="submit">Log In</button>
+      </form>
+
+      <form id="signupForm" class="hidden">
+        <label for="signupEmail">Email</label>
+        <input id="signupEmail" type="email" required placeholder="you@example.com" />
+        <label for="signupPassword">Password (min 8 chars, upper, lower, number)</label>
+        <input id="signupPassword" type="password" required placeholder="Create a strong password" />
+        <button type="submit">Create Account</button>
+      </form>
+
+      <form id="verifyForm" class="hidden">
+        <label for="verifyEmail">Email</label>
+        <input id="verifyEmail" type="email" required placeholder="you@example.com" />
+        <label for="verifyCode">Verification Code (from email)</label>
+        <input id="verifyCode" type="text" required placeholder="123456" />
+        <button type="submit">Verify Email</button>
+      </form>
+    </section>
+
+    <!-- BOARD SECTION -->
+    <section id="boardView" class="hidden">
+      <div class="card topbar">
+        <div>
+          <strong id="userEmailLabel" style="font-size:0.9rem;"></strong>
+        </div>
+        <div class="row">
+          <button id="btnSubscribe" type="button" class="secondary" style="width:auto; padding:8px 12px; font-size:0.85rem;">Get alerts</button>
+          <button id="btnLogout" type="button" class="outline" style="width:auto; padding:8px 12px; font-size:0.85rem;">Log out</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 style="margin:0 0 8px; font-size:1.15rem;">Post a Donation</h2>
+        <form id="postForm">
+          <label for="type">Type</label>
+          <select id="type" required>
+            <option value="Food">Food</option>
+            <option value="Blankets">Blankets</option>
+            <option value="Warm clothes">Warm clothes</option>
+          </select>
+
+          <label for="title">Title</label>
+          <input id="title" type="text" required placeholder="e.g. 15 hot meal boxes" maxlength="100" />
+
+          <label for="quantity">Quantity</label>
+          <input id="quantity" type="text" required placeholder="e.g. 15 plates / 5 blankets" maxlength="50" />
+
+          <label for="area">Area / Landmark</label>
+          <input id="area" type="text" required placeholder="e.g. Madhapur, Hyderabad" maxlength="100" />
+
+          <label for="contact">Contact Number</label>
+          <input id="contact" type="tel" required placeholder="e.g. 9876543210" />
+
+          <button type="submit" id="btnPost">Post Donation</button>
+        </form>
+      </div>
+
+      <div class="card">
+        <div class="topbar" style="margin-bottom:8px;">
+          <h2 style="margin:0; font-size:1.15rem;">Live Donations</h2>
+          <button id="btnRefresh" type="button" class="outline" style="width:auto; padding:6px 12px; margin:0; font-size:0.85rem;">Refresh</button>
+        </div>
+        <div id="donationList">Loading...</div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    // === PUBLIC CONFIG (no secrets!) ===
+    const CONFIG = {
+      API_URL: "https://ls10biq8ki.execute-api.ap-south-1.amazonaws.com/prod",
+      USER_POOL_ID: "ap-south-1_j5RM2WmUK",     // e.g. ap-south-1_XXXXXXXXX
+      CLIENT_ID: "3imt8rlchfvf7cv2knftsc8ep9",       // e.g. 1abc2def3ghi4jkl5mno
+    };
+
+    const userPool = new AmazonCognitoIdentity.CognitoUserPool({
+      UserPoolId: CONFIG.USER_POOL_ID,
+      ClientId: CONFIG.CLIENT_ID,
+    });
+
+    const el = (id) => document.getElementById(id);
+    function showMsg(text, isError = false) {
+      const m = el("globalMsg");
+      m.textContent = text;
+      m.className = isError ? "msg error" : "msg ok";
+    }
+    function clearMsg() {
+      const m = el("globalMsg");
+      m.className = "msg";
+      m.textContent = "";
+    }
+
+    // Tabs
+    function switchTab(active) {
+      clearMsg();
+      ["login", "signup", "verify"].forEach((t) => {
+        el(t + "Form").classList.toggle("hidden", t !== active);
+        el("tab" + t[0].toUpperCase() + t.slice(1)).classList.toggle("outline", t !== active);
+      });
+    }
+    el("tabLogin").onclick = () => switchTab("login");
+    el("tabSignup").onclick = () => switchTab("signup");
+    el("tabVerify").onclick = () => switchTab("verify");
+
+    // Get current ID token
+    function getSession() {
+      return new Promise((resolve) => {
+        const user = userPool.getCurrentUser();
+        if (!user) return resolve(null);
+        user.getSession((err, session) => {
+          if (err || !session.isValid()) return resolve(null);
+          resolve({ user, session });
+        });
+      });
+    }
+
+    async function apiFetch(path, options = {}) {
+      const data = await getSession();
+      if (!data) { showAuth(); throw new Error("Please log in again."); }
+      const token = data.session.getIdToken().getJwtToken();
+      const res = await fetch(`${CONFIG.API_URL}${path}`, {
+        ...options,
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": token,
+          ...(options.headers || {}),
+        },
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.message || `Request failed (${res.status})`);
+      return body;
+    }
+
+    function showAuth() {
+      el("authView").classList.remove("hidden");
+      el("boardView").classList.add("hidden");
+    }
+
+    async function showBoard() {
+      const data = await getSession();
+      if (!data) return showAuth();
+      const payload = data.session.getIdToken().decodePayload();
+      el("userEmailLabel").textContent = payload.email || "Signed in";
+      el("authView").classList.add("hidden");
+      el("boardView").classList.remove("hidden");
+      loadDonations();
+    }
+
+    // Signup
+    el("signupForm").onsubmit = (e) => {
+      e.preventDefault();
+      clearMsg();
+      const email = el("signupEmail").value.trim();
+      const pwd = el("signupPassword").value;
+      const attrs = [new AmazonCognitoIdentity.CognitoUserAttribute({ Name: "email", Value: email })];
+      userPool.signUp(email, pwd, attrs, null, (err) => {
+        if (err) return showMsg(err.message || "Sign up failed", true);
+        el("verifyEmail").value = email;
+        switchTab("verify");
+        showMsg("Account created! Enter the verification code sent to your email.");
+      });
+    };
+
+    // Verify
+    el("verifyForm").onsubmit = (e) => {
+      e.preventDefault();
+      clearMsg();
+      const email = el("verifyEmail").value.trim();
+      const code = el("verifyCode").value.trim();
+      const cognitoUser = new AmazonCognitoIdentity.CognitoUser({ Username: email, Pool: userPool });
+      cognitoUser.confirmRegistration(code, true, (err) => {
+        if (err) return showMsg(err.message || "Verification failed", true);
+        el("loginEmail").value = email;
+        switchTab("login");
+        showMsg("Email verified! You can now log in.");
+      });
+    };
+
+    // Login
+    el("loginForm").onsubmit = (e) => {
+      e.preventDefault();
+      clearMsg();
+      const email = el("loginEmail").value.trim();
+      const pwd = el("loginPassword").value;
+      const authDetails = new AmazonCognitoIdentity.AuthenticationDetails({ Username: email, Password: pwd });
+      const cognitoUser = new AmazonCognitoIdentity.CognitoUser({ Username: email, Pool: userPool });
+      cognitoUser.authenticateUser(authDetails, {
+        onSuccess: () => { clearMsg(); showBoard(); },
+        onFailure: (err) => showMsg(err.message || "Login failed", true),
+      });
+    };
+
+    // Logout
+    el("btnLogout").onclick = () => {
+      const user = userPool.getCurrentUser();
+      if (user) user.signOut();
+      clearMsg();
+      showAuth();
+    };
+
+    // Subscribe to SNS email alerts
+    el("btnSubscribe").onclick = async () => {
+      try {
+        const res = await apiFetch("/subscribe", { method: "POST" });
+        showMsg(res.message || "Check your inbox to confirm alerts!");
+      } catch (err) {
+        showMsg(err.message, true);
+      }
+    };
+
+    // Load donations (uses textContent ONLY for XSS safety)
+    async function loadDonations() {
+      const list = el("donationList");
+      list.textContent = "Loading donations...";
+      try {
+        const items = await apiFetch("/donations", { method: "GET" });
+        list.textContent = "";
+        if (!Array.isArray(items) || items.length === 0) {
+          list.textContent = "No donations yet. Post the first one above!";
+          return;
+        }
+        items.forEach((item) => {
+          const card = document.createElement("div");
+          card.className = "donation-item";
+
+          const header = document.createElement("div");
+          header.style.display = "flex";
+          header.style.justifyContent = "space-between";
+          header.style.alignItems = "center";
+
+          const title = document.createElement("strong");
+          title.textContent = `${item.type}: ${item.title}`;
+
+          const badge = document.createElement("span");
+          const isAvail = item.status === "Available";
+          badge.className = `badge ${isAvail ? "avail" : "claimed"}`;
+          badge.textContent = item.status;
+
+          header.appendChild(title);
+          header.appendChild(badge);
+
+          const meta = document.createElement("p");
+          meta.className = "meta";
+          meta.textContent = `Qty: ${item.quantity} | Area: ${item.area} | Contact: ${item.contact}`;
+
+          const btn = document.createElement("button");
+          btn.textContent = isAvail ? "Claim this donation" : `Claimed by ${item.claimedBy || "volunteer"}`;
+          btn.disabled = !isAvail;
+          if (isAvail) {
+            btn.onclick = async () => {
+              btn.disabled = true;
+              try {
+                await apiFetch(`/donations/${encodeURIComponent(item.donationId)}/claim`, { method: "POST" });
+                showMsg("Donation claimed!");
+                loadDonations();
+              } catch (err) {
+                showMsg(err.message, true);
+                loadDonations();
+              }
+            };
+          }
+
+          card.appendChild(header);
+          card.appendChild(meta);
+          card.appendChild(btn);
+          list.appendChild(card);
+        });
+      } catch (err) {
+        list.textContent = "Could not load donations.";
+        showMsg(err.message, true);
+      }
+    }
+    el("btnRefresh").onclick = loadDonations;
+
+    // Post donation
+    el("postForm").onsubmit = async (e) => {
+      e.preventDefault();
+      clearMsg();
+      const btn = el("btnPost");
+      btn.disabled = true;
+      const payload = {
+        type: el("type").value,
+        title: el("title").value,
+        quantity: el("quantity").value,
+        area: el("area").value,
+        contact: el("contact").value,
+      };
+      try {
+        await apiFetch("/donations", { method: "POST", body: JSON.stringify(payload) });
+        el("postForm").reset();
+        showMsg("Donation posted and alert sent!");
+        loadDonations();
+      } catch (err) {
+        showMsg(err.message, true);
+      } finally {
+        btn.disabled = false;
+      }
+    };
+
+    // Init
+    showBoard();
+  </script>
+</body>
+</html>
